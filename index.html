@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Австралийский переводчик</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --fg: #1d1d1b; --muted: #77756e; --card: #fff;
+    --border: #dddbd3; --accent: #d9480f; --accent-fg: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --fg: #ecebe6; --muted: #8f8d86; --card: #20201e;
+            --border: #34332f; --accent: #ff7a3d; --accent-fg: #161615; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .modes { display: flex; gap: 6px; margin-bottom: 12px; }
+  .modes button {
+    flex: 1; padding: 10px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card); color: var(--fg); font: inherit; cursor: pointer;
+  }
+  .modes button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 14px 0 6px; }
+  textarea {
+    width: 100%; min-height: 130px; resize: vertical; padding: 12px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--card); color: var(--fg); font: 18px/1.4 inherit;
+  }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row button {
+    padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card); color: var(--fg); font: inherit; cursor: pointer;
+  }
+  .row button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .row .spacer { flex: 1; }
+  footer { color: var(--muted); font-size: .8rem; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Австралийский переводчик</h1>
+  <p class="sub" id="sub"></p>
+
+  <div class="modes">
+    <button id="m-flip" class="on">Вверх ногами</button>
+    <button id="m-unflip">Обратно</button>
+  </div>
+
+  <label for="in">Текст</label>
+  <textarea id="in" autofocus placeholder="а ну-ка, скажи что-нибудь на австралийском?"></textarea>
+
+  <label for="out">Результат</label>
+  <textarea id="out" readonly></textarea>
+
+  <div class="row">
+    <button class="primary" id="copy">Копировать</button>
+    <button id="swap" title="Результат → в поле ввода, режим наоборот">⇅ Поменять</button>
+    <span class="spacer"></span>
+    <button id="clear">Очистить</button>
+  </div>
+
+  <footer>Русский, английский, цифры и пунктуация. Всё считается прямо в браузере.</footer>
+</main>
+
+<script>
+// Cyrillic: lowercase only (uppercase is lowercased first)
+const RU = {
+  'а':'ɐ','б':'ƍ','в':'ʚ','г':'⅃','д':'ɓ','е':'ǝ','ё':'ǝ̤','ж':'ж','з':'ε','и':'и',
+  'й':'ņ','к':'ʞ','л':'v','м':'w','н':'н','о':'о','п':'u','р':'d','с':'ɔ','т':'ɯ',
+  'у':'ʎ','ф':'ф','х':'х','ц':'ǹ','ч':'Һ','ш':'m','щ':'m̓','ъ':'q̦','ы':'ıq','ь':'q',
+  'э':'є','ю':'oı','я':'ʁ'
+};
+const EN = {
+  a:'ɐ',b:'q',c:'ɔ',d:'p',e:'ǝ',f:'ɟ',g:'ƃ',h:'ɥ',i:'ᴉ',j:'ɾ',k:'ʞ',l:'l',m:'ɯ',
+  n:'u',o:'o',p:'d',q:'b',r:'ɹ',s:'s',t:'ʇ',u:'n',v:'ʌ',w:'ʍ',x:'x',y:'ʎ',z:'z',
+  A:'∀',B:'ꓭ',C:'Ɔ',D:'ꓷ',E:'Ǝ',F:'Ⅎ',G:'⅁',H:'H',I:'I',J:'ſ',K:'ꓘ',L:'⅂',M:'W',
+  N:'N',O:'O',P:'Ԁ',Q:'Ό',R:'ꓤ',S:'S',T:'⊥',U:'∩',V:'Λ',W:'M',X:'X',Y:'⅄',Z:'Z'
+};
+const COMMON = {
+  '0':'0','1':'Ɩ','2':'ᄅ','3':'Ɛ','4':'ㄣ','5':'ϛ','6':'9','7':'ㄥ','8':'8','9':'6',
+  '.':'˙',',':"'","'":',','"':'„','„':'"','!':'¡','?':'¿','¡':'!','¿':'?',
+  '(':')',')':'(','[':']',']':'[','{':'}','}':'{','<':'>','>':'<','_':'‾','&':'⅋',';':'؛'
+};
+
+const FWD = { ...COMMON, ...EN, ...RU };
+const invert = m => Object.fromEntries(Object.entries(m).map(([k, v]) => [v, k]));
+const INV_RU = { ...invert(COMMON), ...invert(RU) };
+const INV_EN = { ...invert(COMMON), ...invert(EN) };
+const isCyr = ch => /[\u0400-\u04FF]/.test(ch);
+
+// Characters that only one script produces decide how ambiguous ones (ɐ, ʞ, q…) decode
+const onlyRu = new Set(Object.keys(INV_RU).filter(k => !(k in INV_EN)));
+const onlyEn = new Set(Object.keys(INV_EN).filter(k => !(k in INV_RU)));
+
+function flip(text) {
+  const out = [];
+  for (const ch of text) {
+    const low = isCyr(ch) ? ch.toLowerCase() : ch;
+    out.push(FWD[low] ?? FWD[ch] ?? ch);
+  }
+  return out.reverse().join('');
+}
+
+function tokenize(text, inv) {
+  // greedy: 2-codepoint keys first (ǝ̤, ıq, oı, m̓, q̦), then single
+  const cps = Array.from(text), toks = [];
+  for (let i = 0; i < cps.length; ) {
+    const two = cps[i] + (cps[i + 1] ?? '');
+    if (cps[i + 1] !== undefined && inv[two] !== undefined) { toks.push(two); i += 2; }
+    else { toks.push(cps[i]); i += 1; }
+  }
+  return toks;
+}
+
+function vote(s) {
+  let ru = 0, en = 0;
+  for (const t of tokenize(s, INV_RU)) if (onlyRu.has(t) || isCyr(t)) ru++;
+  for (const t of tokenize(s, INV_EN)) if (onlyEn.has(t)) en++;
+  return ru === en ? 0 : (ru > en ? 1 : -1);
+}
+
+function unflip(text) {
+  const global = vote(text) >= 0 ? INV_RU : INV_EN;
+  // decide script per word, fall back to the whole text
+  const toks = [];
+  for (const part of text.split(/(\s+)/)) {
+    if (/^\s*$/.test(part)) { toks.push(...Array.from(part)); continue; }
+    const v = vote(part);
+    const inv = v > 0 ? INV_RU : v < 0 ? INV_EN : global;
+    for (const t of tokenize(part, inv)) toks.push(inv[t] ?? t);
+  }
+  return toks.reverse().join('');
+}
+
+// --- UI ---
+const $ = id => document.getElementById(id);
+const inp = $('in'), out = $('out');
+let mode = 'flip';
+
+function render() {
+  out.value = mode === 'flip' ? flip(inp.value) : unflip(inp.value);
+}
+function setMode(m) {
+  mode = m;
+  $('m-flip').classList.toggle('on', m === 'flip');
+  $('m-unflip').classList.toggle('on', m === 'unflip');
+  inp.placeholder = m === 'flip' ? 'а ну-ка, скажи что-нибудь на австралийском?'
+                                 : flip('а ну-ка, скажи что-нибудь на австралийском?');
+  render();
+}
+
+inp.addEventListener('input', render);
+$('m-flip').onclick = () => setMode('flip');
+$('m-unflip').onclick = () => setMode('unflip');
+$('swap').onclick = () => { inp.value = out.value; setMode(mode === 'flip' ? 'unflip' : 'flip'); inp.focus(); };
+$('clear').onclick = () => { inp.value = ''; render(); inp.focus(); };
+$('copy').onclick = async () => {
+  const b = $('copy');
+  try { await navigator.clipboard.writeText(out.value); }
+  catch { out.select(); document.execCommand('copy'); }
+  b.textContent = 'Скопировано ✓';
+  setTimeout(() => b.textContent = 'Копировать', 1200);
+};
+
+$('sub').textContent = flip('пишешь нормально — получаешь австралийский');
+setMode('flip');
+</script>
+</body>
+</html>
